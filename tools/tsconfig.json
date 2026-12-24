@@ -1,0 +1,23 @@
+{
+  // Node exécute ces fichiers sans compilation : il efface les annotations de
+  // type et lance le reste. `erasableSyntaxOnly` refuse donc ce qui produirait
+  // du code (enum, namespace, propriétés déclarées dans le constructeur), et les
+  // imports relatifs portent leur extension `.ts`. tsc ne sert qu'au typage.
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules"]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@od-project/tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Outils du dépôt en TypeScript (poste de développement et CI), exécutés directement par Node : `node tools/<script>.ts`. Rien ici ne tourne en production.",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@types/node": "catalog:",
+    "@types/semver": "catalog:",
+    "eslint": "catalog:",
+    "eslint-plugin-prettier": "catalog:",
+    "globals": "catalog:",
+    "prettier": "catalog:",
+    "semver": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:"
+  }
+}
