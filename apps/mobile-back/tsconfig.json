@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+
+    "module": "Node16",
+    "moduleResolution": "Node16",
+
+    "declaration": true,
+    "removeComments": true,
+
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+
+    "sourceMap": true,
+    "outDir": "./dist",
+    "incremental": true,
+
+    "skipLibCheck": true,
+
+    "types": ["node"],
+
+    "strict": true,
+
+    "paths": {
+      "@features/*": ["./src/features/*"],
+      "@shared/*": ["./src/shared/*"],
+      "@db-prisma/*": ["./src/prisma/*"],
+      "@app/*": ["./src/*"],
+      "@lib/*": ["./src/lib/*"]
+    }
+  },
+  "exclude": ["node_modules", "dist"]
+}
