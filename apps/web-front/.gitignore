@@ -1,0 +1,22 @@
+# Next.js
+/.next/
+/out/
+
+# Build standalone
+/.next/standalone/
+/.next/static/
+
+# TS / Next généré
+next-env.d.ts
+*.tsbuildinfo
+
+# Storybook
+/storybook-static/
+
+# Stryker (mutation testing)
+/reports/
+/.stryker-tmp/
+.stryker-incremental.json
+
+# Divers
+.DS_Store
