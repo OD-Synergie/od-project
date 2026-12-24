@@ -1,0 +1,12 @@
+# Configuration gitleaks : règles par défaut + exclusion des valeurs qui ne
+# sont pas des secrets (clés de test publiques, placeholders d'exemple).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Clés de test et fichiers d'exemple, sans valeur secrète réelle"
+paths = [
+  '''(^|/)\.env\.(test|example|prod\.example|db\.example|preprod\.example)$''',
+  '''\.spec\.ts$''',
+  '''(^|/)sbom\.cyclonedx\.json$''',
+]

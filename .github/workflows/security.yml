@@ -1,0 +1,79 @@
+# Security watch: dependency audit, Docker image scan (fixable critical CVEs)
+# and SBOM. The secret search (gitleaks) runs with the CI workflow.
+# Runs every Monday at 6 a.m. UTC, on demand, and on every push to main.
+# Dependabot (see dependabot.yml) opens the update PRs; this workflow
+# checks what is already in the repository.
+name: Security
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.76.1
+
+jobs:
+  audit-dependencies:
+    name: Dependency audit (pnpm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Shipped dependencies: `high` threshold.
+      - run: pnpm audit --prod --audit-level high
+      # Whole repository, tooling included: `critical` threshold, to lower to `high`
+      # once the stock of known tooling findings is handled (see "Known open points"
+      # in CONTRIBUTING.md).
+      - run: pnpm audit --audit-level critical
+
+  images:
+    name: Image ${{ matrix.name }} (build + Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: web-back, dockerfile: apps/web-back/Dockerfile, target: production }
+          - { name: web-back-migrate, dockerfile: apps/web-back/Dockerfile, target: migrate }
+          - { name: web-front, dockerfile: apps/web-front/Dockerfile, target: production }
+          - { name: mobile-back, dockerfile: apps/mobile-back/Dockerfile, target: production }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Context = monorepo root (pnpm catalog + workspace packages).
+      # --pull: fetches the latest publication of the pinned node tag, even
+      # if a base layer is cached.
+      - name: Build
+        run: docker build --pull -f ${{ matrix.dockerfile }} --target ${{ matrix.target }} -t ${{ matrix.name }}:ci .
+      # Fixable CRITICAL only (--ignore-unfixed): a CVE with no published
+      # fix must not block the pipeline.
+      - name: Scan Trivy
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+            image --exit-code 1 --severity CRITICAL --ignore-unfixed ${{ matrix.name }}:ci
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generation
+        run: |
+          docker run --rm -v "$PWD":/work -w /work "$TRIVY_IMAGE" \
+            fs --format cyclonedx --output sbom.cyclonedx.json .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cyclonedx.json
+          retention-days: 90

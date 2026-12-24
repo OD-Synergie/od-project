@@ -1,0 +1,126 @@
+# Automatic dependency updates (one PR per update or per group), every
+# Monday. SECURITY alerts and updates are independent of this file: to be
+# enabled in Settings > Advanced Security (Dependabot alerts + Dependabot
+# security updates).
+#
+# Repo rule: no fresh major version. `cooldown` delays the proposal of a
+# major by 90 days (the maximum accepted by Dependabot); patch/minor wait
+# 3 days.
+version: 2
+
+updates:
+  # --- npm / pnpm: a single workspace, lockfile and catalog (pnpm-workspace.yaml)
+  # at the root; Dependabot updates the catalog and the package.json files.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Paris
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 3
+      semver-major-days: 90
+    commit-message:
+      prefix: 'chore(deps)'
+    labels: [dependencies]
+    groups:
+      babel:
+        patterns: ['@babel/*']
+      testing-library:
+        patterns: ['@testing-library/*']
+      types:
+        patterns: ['@types/*']
+    ignore:
+      # React Native family locked (react-native requires an EXACT version
+      # of react; the whole family is unlocked together, with the
+      # Expo SDK / React Native migration).
+      - dependency-name: react
+      - dependency-name: react-dom
+      - dependency-name: react-native
+      - dependency-name: '@react-native/*'
+      # Babel 7: the React Native Jest preset rejects Babel 8.
+      - dependency-name: '@babel/core'
+        update-types: ['version-update:semver-major']
+      # Jest locked at 29 (detox requires `expect` 29 at most).
+      - dependency-name: jest
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@jest/globals'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/jest'
+        update-types: ['version-update:semver-major']
+      # NestJS 12: not supported by nestjs-zod (validation of all the DTOs).
+      - dependency-name: '@nestjs/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: nestjs-zod
+        update-types: ['version-update:semver-major']
+      # TypeScript 7 deliberately deferred.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+
+  # --- Base images of the Dockerfiles (node pinned to an exact version). The
+  # CI workflow checks that they stay aligned with .nvmrc: update
+  # .nvmrc in the same PR.
+  - package-ecosystem: docker
+    directories:
+      - /apps/web-back
+      - /apps/web-front
+      - /apps/mobile-back
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 3
+      semver-major-days: 90
+    commit-message:
+      prefix: 'chore(deps)'
+    labels: [dependencies]
+
+  # --- Images of the Docker Compose files (Traefik, PostgreSQL, docker-socket-proxy, …)
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /monitoring
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 3
+      semver-major-days: 90
+    commit-message:
+      prefix: 'chore(deps)'
+    labels: [dependencies]
+
+  # --- GitHub Actions (pinned by commit SHA: Dependabot updates the
+  # SHA and the version comment).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Paris
+    commit-message:
+      prefix: 'ci'
+    labels: [dependencies]
+
+  # --- iOS gems (CocoaPods via Bundler)
+  - package-ecosystem: bundler
+    directory: /apps/mobile-front
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Paris
+    commit-message:
+      prefix: 'chore(deps)'
+    labels: [dependencies]
+    ignore:
+      # cocoapods-core caps activesupport < 8.
+      - dependency-name: activesupport
+        update-types: ['version-update:semver-major']

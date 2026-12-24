@@ -1,0 +1,113 @@
+# Continuous integration: formatting (Prettier), lint and types of every workspace,
+# build of the workspace packages + unit tests of the four apps and of the packages,
+# and secret search in the whole history (gitleaks). Triggered on pushes to
+# develop/main, on every pull request and on demand (Actions > CI > Run workflow).
+# The E2Es (Playwright, Detox) need a PostgreSQL database and a simulator:
+# they are run locally (see the README, Tests section).
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+
+# A new push on the same branch cancels the previous run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-version-sync:
+    name: Node version aligned (.nvmrc / Dockerfiles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every Dockerfile uses the .nvmrc version
+        run: |
+          expected="node:$(cat .nvmrc)-alpine"
+          status=0
+          for f in apps/*/Dockerfile; do
+            while read -r image; do
+              if [ "$image" != "$expected" ]; then
+                echo "::error file=$f::$image instead of $expected (.nvmrc)"
+                status=1
+              fi
+            done < <(grep -E '^FROM node:' "$f" | awk '{print $2}')
+          done
+          exit $status
+
+  secrets:
+    name: Secret search (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD":/repo "$GITLEAKS_IMAGE" detect \
+            --source /repo --config /repo/.gitleaks.toml --redact --no-banner
+
+  lint:
+    name: Format, lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prettier
+        run: pnpm format:check
+      # The type-aware ESLint rules resolve the workspace packages through their
+      # built types and the generated Prisma client.
+      - run: pnpm build
+      # `lint` only reports (no --fix): a formatting or lint error fails the job.
+      - name: ESLint
+        run: pnpm -r --workspace-concurrency=2 lint
+      # Every workspace, E2E suites included (Playwright, Detox). Their Prisma
+      # client and the packages are already built by the previous steps.
+      - name: Types
+        run: pnpm -r --workspace-concurrency=2 check
+
+  test:
+    name: Unit tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: web-back, filter: ./apps/web-back }
+          - { name: mobile-back, filter: ./apps/mobile-back }
+          - { name: web-front, filter: ./apps/web-front }
+          - { name: mobile-front, filter: ./apps/mobile-front }
+          - { name: packages, filter: './packages/**' }
+          - { name: tools, filter: ./tools }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Corepack reads `packageManager` from the root package.json: a single
+      # source of truth for the pnpm version.
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Builds the workspace packages (shared, encryption, nest-*) the apps
+      # depend on, and generates the Prisma client (turbo `^generate`).
+      - run: pnpm build
+      - name: Tests of ${{ matrix.name }}
+        run: pnpm -r --filter "${{ matrix.filter }}" --workspace-concurrency=2 test
