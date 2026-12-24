@@ -1,0 +1,83 @@
+{
+  "name": "@od-project/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "prebuild": "expo prebuild --clean",
+    "postinstall": "expo prebuild --no-install --no-clean",
+    "lint": "eslint src/",
+    "lint:fix": "eslint src/ --fix",
+    "check": "tsc --noEmit",
+    "test": "EXPO_JEST=1 jest",
+    "test:coverage": "EXPO_JEST=1 jest --coverage",
+    "test:mutation": "EXPO_JEST=1 stryker run",
+    "test:e2e:ios:build": "pnpm --filter @od-project/mobile-front-e2e test:e2e:ios:build",
+    "test:e2e:ios": "pnpm --filter @od-project/mobile-front-e2e test:e2e:ios",
+    "test:e2e:android:build": "pnpm --filter @od-project/mobile-front-e2e test:e2e:android:build",
+    "test:e2e:android": "pnpm --filter @od-project/mobile-front-e2e test:e2e:android"
+  },
+  "dependencies": {
+    "@expo/vector-icons": "catalog:",
+    "@hookform/resolvers": "catalog:",
+    "@od-project/shared": "workspace:*",
+    "@react-native-async-storage/async-storage": "catalog:",
+    "@react-navigation/native": "catalog:",
+    "@react-navigation/native-stack": "catalog:",
+    "axios": "catalog:",
+    "expo": "catalog:",
+    "expo-constants": "catalog:",
+    "expo-crypto": "catalog:",
+    "expo-font": "catalog:",
+    "expo-secure-store": "catalog:",
+    "react": "catalog:",
+    "react-hook-form": "catalog:",
+    "react-native": "catalog:",
+    "react-native-paper": "catalog:",
+    "react-native-safe-area-context": "catalog:",
+    "react-native-screens": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@babel/plugin-transform-export-namespace-from": "catalog:",
+    "@eslint/js": "catalog:",
+    "@jest/globals": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/jest-runner": "catalog:",
+    "@react-native-community/cli": "catalog:",
+    "@react-native/babel-preset": "catalog:",
+    "@react-native/codegen": "catalog:",
+    "@react-native/gradle-plugin": "catalog:",
+    "@react-native/jest-preset": "catalog:",
+    "@react-native/metro-config": "catalog:",
+    "@testing-library/react-native": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@typescript-eslint/eslint-plugin": "catalog:",
+    "@typescript-eslint/parser": "catalog:",
+    "babel-plugin-module-resolver": "catalog:",
+    "babel-preset-expo": "catalog:",
+    "detox": "catalog:",
+    "eslint": "catalog:",
+    "eslint-config-prettier": "catalog:",
+    "eslint-plugin-prettier": "catalog:",
+    "globals": "catalog:",
+    "jest": "catalog:",
+    "jest-expo": "catalog:",
+    "prettier": "catalog:",
+    "test-renderer": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:"
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "jest",
+        "typescript"
+      ]
+    }
+  }
+}

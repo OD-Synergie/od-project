@@ -1,0 +1,37 @@
+# CNG (régénérés par expo prebuild)
+ios/
+android/
+
+# Detox runtime
+artifacts/
+
+# Metro
+.metro-health-check*
+
+# Env
+.env
+.env.development
+.env.production
+
+# Materiel de signature
+# (android/ est ignore en bloc — git ne re-inclut pas un fichier dont
+# le parent est ignore, donc inutile d'excepter debug.keystore explicitement)
+*.jks
+*.keystore
+*.p12
+*.cer
+*.mobileprovision
+
+# Heap dumps Android (peuvent contenir des donnees utilisateur)
+*.hprof
+
+# IntelliJ / Android Studio
+*.iml
+
+# CocoaPods bundle install
+vendor/bundle/
+
+# Expo
+.expo
+dist/
+web-build/
