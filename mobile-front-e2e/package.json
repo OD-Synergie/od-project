@@ -1,0 +1,31 @@
+{
+  "name": "@od-project/mobile-front-e2e",
+  "version": "1.0.0",
+  "description": "Tests E2E Detox du mobile-front. Séparé du package de l'app pour isoler les dépendances Node (crypto, Prisma direct) du bundle React Native.",
+  "private": true,
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test:e2e:ios:build": "cd ../apps/mobile-front/ios && pod install && cd .. && detox build -c ios.sim.debug",
+    "test:e2e:ios": "node ../tools/test-e2e-mobile.ts ios",
+    "test:e2e:android:build": "cd ../apps/mobile-front && detox build -c android.emu.debug",
+    "test:e2e:android": "node ../tools/test-e2e-mobile.ts android"
+  },
+  "dependencies": {
+    "@od-project/db-schema": "workspace:*",
+    "@od-project/encryption": "workspace:*",
+    "@od-project/shared": "workspace:*",
+    "@prisma/adapter-pg": "catalog:",
+    "argon2": "catalog:",
+    "dotenv": "catalog:",
+    "pg": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/plugin-transform-modules-commonjs": "7.29.17",
+    "@babel/preset-typescript": "7.29.17",
+    "@types/jest": "29.5.14",
+    "@types/node": "catalog:",
+    "detox": "catalog:",
+    "jest": "catalog:",
+    "typescript": "catalog:"
+  }
+}
