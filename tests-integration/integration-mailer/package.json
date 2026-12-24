@@ -1,0 +1,16 @@
+{
+  "name": "@od-project/integration-mailer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Suite d'envoi réel via Brevo. Lancée manuellement (pnpm test:mailer:real à la racine), gated par les env BREVO_API_KEY_TEST + MAIL_TEST_RECIPIENT. Hors pnpm test et hors CI.",
+  "scripts": {
+    "test:real": "vitest run"
+  },
+  "devDependencies": {
+    "@od-project/nest-mailer": "workspace:*",
+    "@types/node": "catalog:",
+    "dotenv": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
