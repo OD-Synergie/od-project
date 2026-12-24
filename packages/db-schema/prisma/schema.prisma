@@ -1,0 +1,322 @@
+generator client {
+  provider = "prisma-client-js"
+  // Output explicite : indispensable en monorepo pnpm pour éviter le problème
+  // de double-résolution de @prisma/client (prisma generate écrirait dans une
+  // copie pnpm-isolée, le runtime importerait depuis une autre).
+  // Le client généré est exposé par le package via main/exports → les apps
+  // importent depuis '@od-project/db-schema' (pas '@prisma/client').
+  // Cf. https://www.prisma.io/docs/guides/use-prisma-in-pnpm-workspaces
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+model User {
+  id           String    @id @default(uuid())
+  firstName    String
+  lastName     String
+  // Email chiffré en AES-256-GCM (IV aléatoire) : non déterministe, donc ni
+  // cherchable ni unique. La recherche et l'unicité passent par `emailHash`.
+  email        String
+  // Blind index : HMAC-SHA256(email normalisé), clé dérivée par HKDF de
+  // BLIND_INDEX_KEY (indépendante d'ENCRYPTION_KEY, cf. packages/encryption).
+  // Non réversible sans clé.
+  emailHash    String    @unique
+  password     String
+  role         Role      @default(USER)
+  // Super administrateur (2 au plus) : seul à créer, révoquer, débloquer un
+  // admin et à réinitialiser son TOTP ; aucun admin ne peut agir sur lui.
+  // Donné et retiré uniquement par commande serveur (pnpm admin:super).
+  isSuperAdmin Boolean   @default(false)
+  isBlocked    Boolean   @default(false)
+  // Compteur incrémenté au logout (et autres événements de révocation).
+  // Tout JWT signé avec une version inférieure est refusé (SessionService, @od-project/nest-auth).
+  // Permet d'invalider tous les access tokens d'un user immédiatement.
+  tokenVersion Int       @default(0)
+  // Vérification d'email au signup : null tant que l'utilisateur n'a pas saisi
+  // le code de vérification reçu par mail. Le login est refusé tant que cette colonne
+  // est null (voir AuthService.login → EmailNotVerifiedException).
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
+  // Second facteur à la connexion, choisi par l'utilisateur dans « Mes infos ».
+  // Toujours exigé pour un ADMIN, quelle que soit cette valeur (calculé à
+  // partir du rôle, cf. TwoFactorService.isRequired).
+  twoFactorEnabled Boolean         @default(false)
+  // TOTP pour un ADMIN qui a confirmé une application d'authentification
+  // (TotpCredential, obligatoire pour tout ADMIN après sa première connexion) ;
+  // EMAIL sinon.
+  twoFactorMethod  TwoFactorMethod @default(EMAIL)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+
+  userInfos               UserInfos?
+  loginAttempt            LoginAttempt?
+  refreshTokens           RefreshToken[]
+  emailVerificationCodes  EmailVerificationCode[]
+  passwordResetTokens     PasswordResetToken[]
+  passwordResetCodes      PasswordResetCode[]
+  loginRecoveryCodes      LoginRecoveryCode[]
+  twoFactorCodes          TwoFactorCode[]
+  trustedDevices          TrustedDevice[]
+  totpCredential          TotpCredential?
+
+  // Liste paginée de l'administration (du plus récent au plus ancien).
+  @@index([createdAt, id])
+}
+
+// Méthode du second facteur. EMAIL : code à 6 chiffres envoyé par mail. TOTP :
+// code d'une application d'authentification (RFC 6238), obligatoire pour un
+// ADMIN après sa première connexion.
+enum TwoFactorMethod {
+  EMAIL
+  TOTP
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+model UserInfos {
+  userId      String   @id
+  gender      Gender
+  // Date de naissance COMPLÈTE, chiffrée comme firstName/lastName (GCM, non
+  // déterministe) : texte `AAAA-MM-JJ` en clair seulement quand le chiffrement
+  // est désactivé (dev). Illisible et non requêtable en SQL.
+  birthdate   String
+  // Mois et année de naissance EN CLAIR, toujours le 1er du mois (ex. 1990-05-01
+  // pour une naissance le 14/05/1990) : pour les statistiques en SQL. Le 01 n'est
+  // PAS un vrai jour de naissance. Dérivé de `birthdate` par UN seul code
+  // (UserInfosAdapter) : ne jamais l'écrire à la main.
+  birthMonth  DateTime @db.Date
+  rgpdConsent Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([birthMonth])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Fermeture de toutes les sessions d'un compte, et suppression en cascade.
+  @@index([userId])
+}
+
+model LoginAttempt {
+  userId         String   @id
+  failedAttempts Int      @default(0)
+  lastAttemptAt  DateTime @updatedAt @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Code à 6 chiffres de vérification d'email (web et mobile), valable 5 minutes.
+// Même contrat que LoginRecoveryCode : hash SHA-256 uniquement en DB (le code en
+// clair n'existe que dans l'event outbox + le mail), `codeHash` volontairement NON
+// unique (6 chiffres = collisions inévitables entre users) → lookup toujours
+// scopé par `userId`.
+model EmailVerificationCode {
+  id             String    @id @default(uuid())
+  userId         String
+  codeHash       String
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  // Mauvais codes saisis pour CE code précis : au-delà de 3, il est traité comme
+  // invalide même non expiré (il faut en redemander un) — c'est ce plafond, pas
+  // le throttle IP, qui rend le brute force d'un code à 6 chiffres non viable.
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Token de reset de mot de passe (mot de passe oublié). Hash SHA-256 uniquement en DB, plaintext seulement
+// dans l'event outbox + le mail. TTL court (1h, cf. PasswordResetTokenService)
+// car plus sensible qu'un lien de vérification d'email.
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Code de reset de mot de passe à 6 chiffres (app mobile). `codeHash` non unique
+// (cf. LoginRecoveryCode) : lookup toujours scopé par `userId`. Les lignes des
+// dernières 24h servent aussi de quota d'émission par compte.
+model PasswordResetCode {
+  id             String    @id @default(uuid())
+  userId         String
+  codeHash       String
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Code de récupération de connexion (6 chiffres) envoyé par mail après trop
+// d'échecs de mot de passe (cf. LOGIN_RECOVERY_THRESHOLD). Contrairement à
+// PasswordResetToken, `codeHash` n'est PAS unique : un
+// code à 6 chiffres n'a que 1 000 000 de valeurs possibles, une contrainte
+// unique globale ferait collisionner deux users ayant reçu le même code par
+// hasard. Le lookup se fait donc toujours scopé par `userId` (jamais par
+// codeHash seul), cf. `OneTimeCodeService` (nest-common).
+model LoginRecoveryCode {
+  id             String    @id @default(uuid())
+  userId         String
+  codeHash       String
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  // Mauvais codes saisis pour CE code précis — au-delà de 3, le code est
+  // traité comme invalide même s'il n'est pas encore expiré (force une
+  // nouvelle demande plutôt que de laisser deviner indéfiniment dans la
+  // fenêtre de 5 minutes). Se trompant 3 fois sur un code qu'on vient de
+  // recevoir étant quasi nul pour un utilisateur légitime.
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Code du second facteur (méthode EMAIL), envoyé après un mot de passe correct.
+// Mêmes règles que LoginRecoveryCode : 6 chiffres hashés SHA-256, 5 minutes,
+// 3 essais par code, 5 codes par compte sur 24 h ; `codeHash` non unique,
+// lookup toujours scopé par `userId`.
+model TwoFactorCode {
+  id             String    @id @default(uuid())
+  userId         String
+  codeHash       String
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Appareil dispensé du second facteur après un code réussi : 18 h pour un
+// utilisateur (TWO_FACTOR_TRUST_HOURS), 9 h pour un administrateur
+// (TWO_FACTOR_ADMIN_TRUST_HOURS). Le client garde un jeton aléatoire de 256 bits
+// (cookie HttpOnly côté web, trousseau côté mobile) ; seul son hash SHA-256 est
+// stocké. Révoqué au changement de mot de passe, au déblocage par un admin et à
+// la désactivation du second facteur.
+model TrustedDevice {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Application d'authentification (TOTP, RFC 6238 : HMAC-SHA1, 6 chiffres, pas de
+// 30 s) d'un administrateur. La ligne existe dès le début de l'activation ;
+// `confirmedAt` n'est posé qu'après un premier code correct. Supprimée à la
+// réinitialisation par un super administrateur.
+model TotpCredential {
+  userId         String    @id
+  // Secret partagé (base32), chiffré GCM comme le nom (en clair si
+  // ENABLE_DATA_ENCRYPTION=false). Couvert par `pnpm reencrypt`.
+  secret         String
+  // Remplacement de l'application (changement de téléphone) : nouveau secret en
+  // attente, chiffré comme `secret`, qui le remplace au premier code correct.
+  pendingSecret  String?
+  confirmedAt    DateTime? @db.Timestamptz(3)
+  // Dernier pas de 30 s accepté : un code ne sert qu'une fois (anti-rejeu,
+  // écriture conditionnelle).
+  lastUsedStep   Int?
+  // Échecs consécutifs, décomptés AVANT la comparaison ; au plafond, le compte
+  // passe en récupération de connexion.
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Outbox pattern pour les side effects externes (mail, paiement, webhooks…).
+// Cf. packages/nest-outbox/README.md pour la rationale et l'implémentation.
+// Mécanisme purement technique : le worker (`OutboxProcessor`) poll cette
+// table à intervalle régulier avec SKIP LOCKED.
+model Outbox {
+  id          String    @id @default(uuid()) @db.Uuid
+  // Type d'événement (ex: 'USER_EMAIL_VERIFICATION_CODE'). TEXT + enum côté code TS
+  // pour pouvoir ajouter un nouveau type sans migration.
+  eventType   String    @map("event_type")
+  // Payload arbitraire — la forme dépend du `eventType`. Le handler valide.
+  payload     Json
+  // PENDING → PROCESSING → DONE | FAILED. Cf. OutboxStatus côté code.
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  // Posé à NOW() au moment du claim (UPDATE … FOR UPDATE SKIP LOCKED).
+  // Utilisé pour le visibility timeout : si lockedAt < NOW() - 5min en
+  // PROCESSING → reset à PENDING (worker probablement crashé).
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  // Permet de différer l'envoi (ex: retry avec backoff). Default = NOW().
+  scheduledAt DateTime  @default(now()) @map("scheduled_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("outbox")
+}
+
+// Journal d'audit : qui a fait quoi, quand, depuis quelle IP. Volontairement
+// SANS clé étrangère vers User : les lignes survivent à la suppression du compte
+// (traçabilité pour les autorités) jusqu'à la purge de rétention. Aucune donnée
+// d'identité n'y figure (ni nom ni email) : seulement des userId.
+// L'IP est chiffrée (GCM, non déterministe) ; `ipHash` est un blind index qui
+// permet de retrouver les lignes d'une IP donnée sans la stocker en clair.
+// L'IP seule est un signal faible (IP mobiles, NAT, VPN) : `deviceHash` identifie
+// l'appareil, les deux se complètent.
+model AuditLog {
+  id           String   @id @default(uuid())
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  action       String
+  // 'web' | 'mobile' : quel back a écrit la ligne.
+  source       String
+  actorUserId  String?
+  targetUserId String?
+  ip           String?
+  ipHash       String?
+  // Blind index de l'identifiant d'appareil (jeton aléatoire posé par le back en
+  // cookie côté web, envoyé en en-tête par le mobile). Jamais la valeur en clair.
+  deviceHash   String?
+
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([actorUserId, deviceHash])
+}

@@ -1,0 +1,2 @@
+# Le client Prisma est généré par `prisma generate` et ne doit pas être commité.
+generated/

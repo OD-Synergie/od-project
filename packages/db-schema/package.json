@@ -1,0 +1,45 @@
+{
+  "name": "@od-project/db-schema",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Schema Prisma + migrations partagés. Re-exporte le client généré (PrismaClient, types). Importer depuis '@od-project/db-schema', pas '@prisma/client'.",
+  "main": "./generated/client/index.js",
+  "types": "./generated/client/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./generated/client/index.d.ts",
+      "default": "./generated/client/index.js"
+    }
+  },
+  "files": [
+    "generated",
+    "prisma"
+  ],
+  "scripts": {
+    "generate": "prisma generate",
+    "seed": "tsx seed/index.ts all",
+    "seed:reset": "tsx seed/index.ts all --reset",
+    "seed:users": "tsx seed/index.ts users",
+    "seed:user-infos": "tsx seed/index.ts user-infos",
+    "seed:admins": "tsx seed/index.ts admins",
+    "last-code": "tsx seed/last-code.ts",
+    "totp": "tsx seed/dev-totp.ts",
+    "check": "tsc --noEmit -p seed/tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@prisma/client": "catalog:",
+    "@prisma/client-runtime-utils": "catalog:"
+  },
+  "devDependencies": {
+    "@od-project/encryption": "workspace:*",
+    "@od-project/shared": "workspace:*",
+    "@prisma/adapter-pg": "catalog:",
+    "@types/node": "catalog:",
+    "argon2": "catalog:",
+    "prisma": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
