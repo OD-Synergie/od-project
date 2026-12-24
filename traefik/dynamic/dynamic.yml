@@ -1,0 +1,30 @@
+http:
+  routers:
+    http-catchall:
+      entryPoints:
+        - web
+      # Traefik v3 : HostRegexp prend une regex Go brute (plus de syntaxe
+      # {name:pattern} v2) — `^.+$` matche n'importe quel host, equivalent
+      # au `{host:.+}` v2. Cf. doc.traefik.io/traefik/migrate/v2-to-v3-details
+      rule: "HostRegexp(`^.+$`)"
+      middlewares:
+        - redirect-to-https
+      service: noop@internal
+
+
+  middlewares:
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+
+tls:
+  certificates:
+    - certFile: /certificates/fullchain.pem
+      keyFile: /certificates/privkey.pem
+
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certificates/fullchain.pem
+        keyFile: /certificates/privkey.pem

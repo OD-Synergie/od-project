@@ -1,0 +1,217 @@
+# Network created and managed by Compose (name `<project>_app`, e.g. `od-project_app` for a clone in od-project/):
+# nothing to create by hand on a new machine.
+networks:
+  app:
+
+volumes:
+  db-data:
+
+services:
+
+  traefik:
+    image: traefik:v3.7.17
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --api.insecure=true
+      - --log.level=DEBUG
+    # Every dev port is bound to 127.0.0.1 (reachable from this machine only),
+    # except 3001 (mobile-back, see its service): on a shared Wi-Fi, another device
+    # would otherwise reach the dev API and admin console, whose seed accounts are
+    # known.
+    ports:
+      - "127.0.0.1:80:80"       # HTTP
+      - "127.0.0.1:443:443"     # HTTPS
+      - "127.0.0.1:8180:8080"   # Dashboard (api.insecure, no auth)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./traefik/certificates:/certificates:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - app
+
+  db:
+    # Pinned to an exact version (not just the major `18`): a floating tag
+    # gives Dependabot nothing to "bump", so a future Postgres CVE would go
+    # unnoticed
+    image: postgres:18.6-alpine
+    restart: unless-stopped
+    # Dedicated file (POSTGRES_USER/PASSWORD/DB only): the database does not receive
+    # the secrets of the backs. Read only when the db-data volume is created; the
+    # DATABASE_URL of the backs uses these values.
+    env_file:
+      - .env.db
+    volumes:
+      # Since the postgres:18+ image, the mount must target the parent
+      # /var/lib/postgresql (not /data): Postgres puts its data in
+      # a versioned subfolder (compatible with pg_ctlcluster / pg_upgrade
+      # --link). See https://github.com/docker-library/postgres/pull/1259
+      - db-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - app
+
+  web-back:
+    build:
+      context: .
+      dockerfile: apps/web-back/Dockerfile
+      target: development  # ← Dev mode with hot reload
+    container_name: web-back
+    restart: unless-stopped
+    # Enables the Node inspector on 0.0.0.0:9229 to attach a debugger.
+    # In prod, docker-compose.prod.yml takes over, so no impact.
+    command: ["pnpm", "start:docker:debug"]
+    env_file:
+      - apps/web-back/.env
+    environment:
+      # Watch through polling (macOS bind mount, no file events in the container):
+      # without it, `nest start --watch` never notices a change made on the host.
+      - CHOKIDAR_USEPOLLING=true
+      - CHOKIDAR_INTERVAL=1000
+      - WATCHPACK_POLLING=true
+    volumes:
+      # Bind mount of the back-end code (hot reload)
+      - ./apps/web-back:/usr/src/app/apps/web-back
+      # Bind mount of the shared workspace (hot reload of shared types/schemas)
+      - ./packages/shared:/usr/src/app/packages/shared
+      # Bind mount of db-schema (Prisma) — so that the migrations + the client
+      # generated on the host side are visible in the container, and so that the
+      # `pnpm prisma:migrate:dev` shell (which execs in web-back) writes to the
+      # source repo.
+      - ./packages/db-schema:/usr/src/app/packages/db-schema
+      # Bind mount of the crypto utility package (AES-256-GCM factory)
+      - ./packages/encryption:/usr/src/app/packages/encryption
+      # Bind mount of the Nest packages
+      - ./packages/nest-common:/usr/src/app/packages/nest-common
+      - ./packages/nest-mailer:/usr/src/app/packages/nest-mailer
+      - ./packages/nest-outbox:/usr/src/app/packages/nest-outbox
+      - ./packages/nest-email-verification:/usr/src/app/packages/nest-email-verification
+      - ./packages/nest-users:/usr/src/app/packages/nest-users
+      - ./packages/nest-password-reset:/usr/src/app/packages/nest-password-reset
+      - ./packages/nest-login-recovery:/usr/src/app/packages/nest-login-recovery
+      - ./packages/nest-two-factor:/usr/src/app/packages/nest-two-factor
+      - ./packages/nest-audit:/usr/src/app/packages/nest-audit
+      - ./packages/nest-auth:/usr/src/app/packages/nest-auth
+      - ./packages/reencryption:/usr/src/app/packages/reencryption
+      # Monorepo dependency management files (read by pnpm)
+      - ./pnpm-workspace.yaml:/usr/src/app/pnpm-workspace.yaml:ro
+      - ./pnpm-lock.yaml:/usr/src/app/pnpm-lock.yaml:ro
+      - ./package.json:/usr/src/app/package.json:ro
+      # Anonymous volume for the back end's node_modules (preserves the Docker install)
+      - /usr/src/app/apps/web-back/node_modules
+    depends_on:
+      - db
+    ports:
+      - "127.0.0.1:3000:3000"  # API port exposed in dev (this machine only)
+      - "127.0.0.1:9229:9229"  # Node.js debugger (local only: remote code execution otherwise)
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.api.rule=Host(`mondomain.localhost`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.api.entrypoints=websecure"
+      - "traefik.http.routers.api.tls=true"
+      - "traefik.http.services.api.loadbalancer.server.port=3000"
+    networks:
+      - app
+
+  # Next.js front end (App Router). Serves the main domain `mondomain.localhost`.
+  # Dev server: `next dev --webpack` (apps/web-front/package.json). Turbopack, the
+  # Next 16 default, does not see inside the container the files changed on the
+  # host; webpack does, thanks to the polling variables below. The E2Es run
+  # against the PROD build via docker-compose.e2e.yml (see tools/test-e2e-web.ts).
+  web-front:
+    build:
+      context: .
+      dockerfile: apps/web-front/Dockerfile
+      target: development
+    container_name: web-front
+    restart: unless-stopped
+    volumes:
+      # Bind mount of the Next front-end code (hot reload)
+      - ./apps/web-front:/app/apps/web-front
+      # Bind mount of the shared workspace (hot reload of shared types/schemas)
+      - ./packages/shared:/app/packages/shared
+      # Monorepo dependency management files
+      - ./pnpm-workspace.yaml:/app/pnpm-workspace.yaml:ro
+      - ./pnpm-lock.yaml:/app/pnpm-lock.yaml:ro
+      - ./package.json:/app/package.json:ro
+      # Anonymous volumes: the container's node_modules + .next cache (not the host's)
+      - /app/apps/web-front/node_modules
+      - /app/apps/web-front/.next
+    command: ["pnpm", "dev"]
+    environment:
+      # Watch through polling (macOS bind mount, no file events in the container)
+      - CHOKIDAR_USEPOLLING=true
+      - CHOKIDAR_INTERVAL=1000
+      - WATCHPACK_POLLING=true
+      - FORCE_COLOR=1
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.web-front.rule=Host(`mondomain.localhost`)"
+      - "traefik.http.routers.web-front.entrypoints=websecure"
+      - "traefik.http.routers.web-front.tls=true"
+      - "traefik.http.routers.web-front.priority=1"
+      - "traefik.http.services.web-front.loadbalancer.server.port=3002"
+    networks:
+      - app
+
+  # Mobile-back: opt-in via the `mobile` profile (pnpm start:mobile).
+  # Does not run by default, to avoid paying the RAM permanently.
+  # No Traefik (native mobile client, no browser).
+  # Shares the DB with web-back; web-back is the sole owner of the Prisma migrations.
+  mobile-back:
+    profiles: [mobile]
+    build:
+      context: .
+      dockerfile: apps/mobile-back/Dockerfile
+      target: development
+    container_name: mobile-back
+    restart: unless-stopped
+    # Enables the Node inspector on 0.0.0.0:9229 (published on host port 9230, see `ports`).
+    command: ["pnpm", "start:docker:debug"]
+    env_file:
+      - apps/mobile-back/.env
+    environment:
+      # Watch through polling (macOS bind mount, no file events in the container):
+      # without it, `nest start --watch` never notices a change made on the host.
+      - CHOKIDAR_USEPOLLING=true
+      - CHOKIDAR_INTERVAL=1000
+      - WATCHPACK_POLLING=true
+    volumes:
+      - ./apps/mobile-back:/usr/src/app/apps/mobile-back
+      - ./packages/db-schema:/usr/src/app/packages/db-schema
+      - ./packages/shared:/usr/src/app/packages/shared
+      - ./packages/encryption:/usr/src/app/packages/encryption
+      - ./packages/nest-common:/usr/src/app/packages/nest-common
+      - ./packages/nest-mailer:/usr/src/app/packages/nest-mailer
+      - ./packages/nest-outbox:/usr/src/app/packages/nest-outbox
+      - ./packages/nest-email-verification:/usr/src/app/packages/nest-email-verification
+      - ./packages/nest-users:/usr/src/app/packages/nest-users
+      - ./packages/nest-password-reset:/usr/src/app/packages/nest-password-reset
+      - ./packages/nest-login-recovery:/usr/src/app/packages/nest-login-recovery
+      - ./packages/nest-two-factor:/usr/src/app/packages/nest-two-factor
+      - ./packages/nest-audit:/usr/src/app/packages/nest-audit
+      - ./packages/nest-auth:/usr/src/app/packages/nest-auth
+      - ./pnpm-workspace.yaml:/usr/src/app/pnpm-workspace.yaml:ro
+      - ./pnpm-lock.yaml:/usr/src/app/pnpm-lock.yaml:ro
+      - ./package.json:/usr/src/app/package.json:ro
+      - /usr/src/app/apps/mobile-back/node_modules
+    depends_on:
+      - db
+    ports:
+      # Host port different from web-back (3000). The ONLY dev port open on every
+      # interface: a physical phone on the Wi-Fi calls it through this machine's IP.
+      # Consequence: the dev mobile API is reachable from the whole local network
+      # (avoid public Wi-Fi, or switch to "127.0.0.1:3001:3000" when only the
+      # simulator and the emulator are used).
+      - "3001:3000"
+      - "127.0.0.1:9230:9229"   # Debugger on a distinct port (local only)
+    networks:
+      - app

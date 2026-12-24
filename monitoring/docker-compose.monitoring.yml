@@ -1,0 +1,58 @@
+# ============================================
+# MONITORING STACK (Optional in production)
+# ============================================
+# Uptime Kuma: monitoring UI (HTTP probes, alerts).
+#
+# Usage (from the monitoring/ folder):
+#   docker compose -f docker-compose.monitoring.yml up -d
+#
+# Access: port bound to 127.0.0.1, reachable only from the server, through an
+# SSH tunnel from a workstation (see README.md):
+#   ssh -N -L 3011:127.0.0.1:3001 root@<IP>   then http://localhost:3011
+# Never publish this port on every interface: a port published by Docker bypasses
+# the UFW firewall, and on first start Uptime Kuma lets anyone who opens the page
+# create the administrator account.
+
+services:
+  # ============================================
+  # Uptime Kuma - Monitoring dashboard
+  # ============================================
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.9
+    container_name: uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - uptime-kuma-data:/app/data
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - monitoring
+    # Hardening: no Linux capability except those the image needs. Its startup
+    # script runs as root, gives /app/data to the application user, then switches
+    # to it (CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID); NET_RAW is for the ping
+    # probes. No read_only: the application writes to /app/data and to its folder.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    # Capped logs, like docker-compose.prod.yml: 5 files of 10 MB.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  uptime-kuma-data:

@@ -1,0 +1,337 @@
+# Prod compose — single-server deployment with Traefik + Let's Encrypt.
+# The Postgres DB is NOT in this file: it is a managed database (or a separate
+# PostgreSQL), hosted apart (backups, updates and lifecycle independent of the
+# containers). DATABASE_URL points to this external DB, shared by web-back and mobile-back;
+# the server's IP must be allowed on the host's side (Allowed IPs).
+#
+# Required variables (see .env.prod on the server, NOT committed):
+#   - DOMAIN              : main web domain (e.g. example.com)
+#   - MOBILE_API_DOMAIN   : subdomain for the mobile API (e.g. mobile-api.example.com)
+#   - ACME_EMAIL          : email for Let's Encrypt
+#   - REGISTRY            : Docker registry URL (e.g. ghcr.io)
+#   - REGISTRY_NAMESPACE  : namespace in the registry (e.g. myuser or myorg)
+#   - DATABASE_URL        : full Postgres URL (including credentials), migration
+#     role (DDL). Received ONLY by the `migrate` service.
+#   - DATABASE_RUNTIME_URL : REQUIRED — restricted Postgres role `app_runtime`
+#     (DML only, see scripts/db-create-runtime-role.sql + docs/DEPLOYMENT.md §6).
+#     web-back and mobile-back receive it under the name DATABASE_URL: the
+#     migration role is never in their environment (remote code execution in an
+#     app gives neither DROP, nor ALTER, nor TRUNCATE).
+#   - IMAGE_TAG           : optional, version of the images to deploy (short tag
+#     of the commit, written by scripts/deploy-tag.sh); default `latest`.
+#   - JWT_SECRET          : web-back JWT secret (≥ 32 chars, hex 64)
+#   - MOBILE_JWT_SECRET   : mobile-back JWT secret, DISTINCT from web-back's
+#   - COOKIE_SECRET       : cookie secret (web-back, ≥ 32 chars)
+#   - ENCRYPTION_KEY      : AES-256 key (hex 64, `openssl rand -hex 32`) — shared web/mobile
+#   - BLIND_INDEX_KEY     : blind index key (hex 64, DIFFERENT from ENCRYPTION_KEY) — shared web/mobile
+#   - LOGIN_RECOVERY_THRESHOLD : optional, default 3
+#   - TWO_FACTOR_TRUST_HOURS / TWO_FACTOR_ADMIN_TRUST_HOURS : optional, defaults
+#     18 / 9 (second-factor exemption granted to the device of a user / of an
+#     administrator after a successful code). TOTP_ISSUER: optional, name
+#     displayed by the authenticator app (default OD Project)
+#   - ENCRYPTION_KEY_VERSION / ENCRYPTION_PREVIOUS_KEYS : optional (defaults 1 / empty),
+#     to be defined ONLY during an ENCRYPTION_KEY rotation (identical for
+#     web-back and mobile-back). AUDIT_RETENTION_DAYS: optional, default 365.
+#   - BREVO_API_KEY / BREVO_FROM_EMAIL / BREVO_FROM_NAME : REQUIRED — MAILER_ADAPTER
+#     defaults to 'brevo' (validateEnv), so web-back AND mobile-back CRASH AT BOOT
+#     if these 3 vars are missing (strict Zod validation, see apps/{web,mobile}-back/src/lib/env.ts)
+
+# Capped logs for every service (otherwise they grow without limit until the disk
+# is full): 5 files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Hardening of the application containers: read-only file system (only /tmp, in
+# memory, is writable), no Linux capability, no privilege escalation (setuid). A
+# compromised app can neither change its own code nor grant itself more rights.
+x-hardened-app: &hardened-app
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+services:
+  # READ-ONLY Docker socket proxy: Traefik (exposed to the Internet) does not
+  # mount /var/run/docker.sock itself — a Traefik compromise would otherwise
+  # give root access to the host through the Docker API. The proxy only lets
+  # through what label discovery requires (CONTAINERS=1: container listing and
+  # inspection, + events/version by default); everything else
+  # (networks, images, exec, writes...) returns 403. It is reachable only
+  # from the internal `socket` network (shared with Traefik alone).
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    container_name: socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket
+    # No cap_drop nor read_only: the image's internal HAProxy is not documented
+    # for it, and this service is only reachable from the internal network.
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    logging: *logging
+
+  traefik:
+    image: traefik:v3.7.17
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      - "--api.dashboard=false"
+      - "--api.insecure=false"
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=tcp://socket-proxy:2375"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entryPoint.scheme=https"
+      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - letsencrypt:/letsencrypt
+    depends_on:
+      - socket-proxy
+    networks:
+      - web
+      - socket
+    # No capability except opening ports 80/443; no privilege escalation.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging: *logging
+    labels:
+      # Definition of the security-headers middleware, carried by Traefik ITSELF (always
+      # present) and not by web-front: if the definition lived on an application service,
+      # stopping it would make the middleware unfindable and Traefik would disable the
+      # web-back and mobile-back routers (404 on the API). Reused via `security-headers@docker`.
+      - "traefik.enable=true"
+      - "traefik.http.middlewares.security-headers.headers.browserXssFilter=true"
+      - "traefik.http.middlewares.security-headers.headers.contentTypeNosniff=true"
+      - "traefik.http.middlewares.security-headers.headers.frameDeny=true"
+      # No sslRedirect: the option no longer exists in Traefik v3 (Headers middleware) —
+      # redundant anyway with the HTTP->HTTPS redirect already done at the
+      # entrypoint level (--entrypoints.web.http.redirections.*).
+      - "traefik.http.middlewares.security-headers.headers.stsSeconds=31536000"
+      - "traefik.http.middlewares.security-headers.headers.stsIncludeSubdomains=true"
+      - "traefik.http.middlewares.security-headers.headers.stsPreload=true"
+      - "traefik.http.middlewares.security-headers.headers.referrerPolicy=strict-origin-when-cross-origin"
+      - "traefik.http.middlewares.security-headers.headers.permissionsPolicy=geolocation=(), microphone=(), camera=(), payment=()"
+
+  web-back:
+    image: ${REGISTRY}/${REGISTRY_NAMESPACE}/web-back:${IMAGE_TAG:-latest}
+    container_name: web-back
+    restart: unless-stopped
+    <<: *hardened-app
+    mem_limit: 512m
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Restricted role only (see the header): never the migration role.
+      DATABASE_URL: ${DATABASE_RUNTIME_URL:?DATABASE_RUNTIME_URL required (app_runtime role, see docs/DEPLOYMENT.md §6)}
+      JWT_SECRET: ${JWT_SECRET}
+      COOKIE_SECRET: ${COOKIE_SECRET}
+      FRONT_URL: https://${DOMAIN}
+      # ENABLE_DATA_ENCRYPTION must be "true" in prod (validated at boot by
+      # validateEnv()).
+      ENABLE_DATA_ENCRYPTION: "true"
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      BLIND_INDEX_KEY: ${BLIND_INDEX_KEY}
+      # ENCRYPTION_KEY rotation (see packages/reencryption/README.md): version of the current
+      # key + previous keys ("1:hex,2:hex"). Defaults to `1` and empty: an empty
+      # version (undefined variable) would make the boot CRASH (Zod validation).
+      ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
+      ENCRYPTION_PREVIOUS_KEYS: ${ENCRYPTION_PREVIOUS_KEYS:-}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      LOGIN_RECOVERY_THRESHOLD: ${LOGIN_RECOVERY_THRESHOLD:-3}
+      TWO_FACTOR_TRUST_HOURS: ${TWO_FACTOR_TRUST_HOURS:-18}
+      TWO_FACTOR_ADMIN_TRUST_HOURS: ${TWO_FACTOR_ADMIN_TRUST_HOURS:-9}
+      TOTP_ISSUER: ${TOTP_ISSUER:-OD Project}
+      # MAILER_ADAPTER defaults to 'brevo' (validateEnv) → BREVO_* required,
+      # otherwise immediate crash at boot (strict Zod validation).
+      BREVO_API_KEY: ${BREVO_API_KEY}
+      BREVO_FROM_EMAIL: ${BREVO_FROM_EMAIL}
+      BREVO_FROM_NAME: ${BREVO_FROM_NAME}
+      # Token lifetimes (format: 15m, 1h, 7d…), also applied to the cookies.
+      ACCESS_TOKEN_EXPIRATION: ${ACCESS_TOKEN_EXPIRATION:-15m}
+      REFRESH_TOKEN_EXPIRATION: ${REFRESH_TOKEN_EXPIRATION:-7d}
+      # The THROTTLE_* vars are IGNORED in prod (the throttleLimit() helper forces
+      # the secure defaults hard).
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.web-back.rule=Host(`${DOMAIN}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.web-back.entrypoints=websecure"
+      - "traefik.http.routers.web-back.tls=true"
+      - "traefik.http.routers.web-back.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.web-back.middlewares=security-headers@docker"
+      - "traefik.http.services.web-back.loadbalancer.server.port=3000"
+      # Healthcheck on the real route (Nest adds the /api globalPrefix).
+      - "traefik.http.services.web-back.loadbalancer.healthcheck.path=/api/health"
+      - "traefik.http.services.web-back.loadbalancer.healthcheck.interval=30s"
+    networks:
+      - web
+    depends_on:
+      - traefik
+    healthcheck:
+      # 127.0.0.1 and not `localhost`: the app listens on IPv4 (0.0.0.0) whereas `localhost`
+      # resolves to ::1 first in Alpine → the probe would fail permanently.
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  web-front:
+    image: ${REGISTRY}/${REGISTRY_NAMESPACE}/web-front:${IMAGE_TAG:-latest}
+    container_name: web-front
+    restart: unless-stopped
+    <<: *hardened-app
+    # Next's cache (.next/cache) must stay writable. No page uses ISR (Incremental
+    # Static Regeneration): adding one (pages regenerated in .next/) would require
+    # reviewing read_only.
+    tmpfs:
+      - /tmp
+      - /app/apps/web-front/.next/cache
+    mem_limit: 512m
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.web-front.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.web-front.entrypoints=websecure"
+      - "traefik.http.routers.web-front.tls=true"
+      - "traefik.http.routers.web-front.tls.certresolver=letsencrypt"
+      - "traefik.http.services.web-front.loadbalancer.server.port=3002"
+      # Traefik probe on the static landing (`/`, cheap): a stuck front end is removed from the load balancer.
+      - "traefik.http.services.web-front.loadbalancer.healthcheck.path=/"
+      - "traefik.http.services.web-front.loadbalancer.healthcheck.interval=30s"
+      - "traefik.http.routers.web-front.middlewares=security-headers@docker"
+      # The security-headers middleware is defined on the `traefik` service (see above).
+      # CSP: NOT handled here. The Next front end sets a per-zone CSP through its
+      # middleware (strict nonce on dynamic routes, 'unsafe-inline' confined to the
+      # static landing) — impossible to reproduce with a static Traefik header.
+      # HSTS/frameDeny/nosniff/referrer/permissions stay above (they also apply to
+      # the web-back API via security-headers@docker).
+    networks:
+      - web
+    depends_on:
+      - traefik
+      - web-back
+    healthcheck:
+      # Next listens on 0.0.0.0 (HOSTNAME): 127.0.0.1, not `localhost` (see web-back).
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3002/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Mobile API: dedicated subdomain (${MOBILE_API_DOMAIN}).
+  # Bearer-only auth (no cookies, no CSRF, no CORS on the app side —
+  # HTTP CORS can be handled by Traefik if ever needed, not required for a native client).
+  # Shares the DB with web-back (web-back is the sole owner of the Prisma migrations).
+  mobile-back:
+    image: ${REGISTRY}/${REGISTRY_NAMESPACE}/mobile-back:${IMAGE_TAG:-latest}
+    container_name: mobile-back
+    restart: unless-stopped
+    <<: *hardened-app
+    mem_limit: 512m
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Restricted role only (see the header): never the migration role.
+      DATABASE_URL: ${DATABASE_RUNTIME_URL:?DATABASE_RUNTIME_URL required (app_runtime role, see docs/DEPLOYMENT.md §6)}
+      # JWT secret DISTINCT from web-back's (independent rotation possible).
+      JWT_SECRET: ${MOBILE_JWT_SECRET}
+      # Token lifetimes (format: 15m, 1h, 7d…).
+      ACCESS_TOKEN_EXPIRATION: ${ACCESS_TOKEN_EXPIRATION:-15m}
+      REFRESH_TOKEN_EXPIRATION: ${REFRESH_TOKEN_EXPIRATION:-7d}
+      ENABLE_DATA_ENCRYPTION: "true"
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      BLIND_INDEX_KEY: ${BLIND_INDEX_KEY}
+      # ENCRYPTION_KEY rotation: same values as web-back (shared key), see above.
+      ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
+      ENCRYPTION_PREVIOUS_KEYS: ${ENCRYPTION_PREVIOUS_KEYS:-}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      LOGIN_RECOVERY_THRESHOLD: ${LOGIN_RECOVERY_THRESHOLD:-3}
+      TWO_FACTOR_TRUST_HOURS: ${TWO_FACTOR_TRUST_HOURS:-18}
+      TWO_FACTOR_ADMIN_TRUST_HOURS: ${TWO_FACTOR_ADMIN_TRUST_HOURS:-9}
+      TOTP_ISSUER: ${TOTP_ISSUER:-OD Project}
+      # Without this, FRONT_URL falls back to validateEnv's placeholder default
+      # (https://mondomain.localhost) → broken links in the emails sent by
+      # mobile-back (reset-password). Points to
+      # the web front end (shared DB) — no native universal link yet.
+      FRONT_URL: https://${DOMAIN}
+      # MAILER_ADAPTER defaults to 'brevo' (validateEnv) → BREVO_* required,
+      # otherwise immediate crash at boot (strict Zod validation).
+      BREVO_API_KEY: ${BREVO_API_KEY}
+      BREVO_FROM_EMAIL: ${BREVO_FROM_EMAIL}
+      BREVO_FROM_NAME: ${BREVO_FROM_NAME}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mobile-back.rule=Host(`${MOBILE_API_DOMAIN}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.mobile-back.entrypoints=websecure"
+      - "traefik.http.routers.mobile-back.tls=true"
+      - "traefik.http.routers.mobile-back.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.mobile-back.middlewares=security-headers@docker"
+      - "traefik.http.services.mobile-back.loadbalancer.server.port=3000"
+      - "traefik.http.services.mobile-back.loadbalancer.healthcheck.path=/api/health"
+      - "traefik.http.services.mobile-back.loadbalancer.healthcheck.interval=30s"
+    networks:
+      - web
+    depends_on:
+      - traefik
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Prisma migrations: one-off service, NEVER started by `up` (`migrate` profile).
+  # Run by hand at deployment, BEFORE restarting the services:
+  #   docker compose -f docker-compose.prod.yml pull migrate
+  #   docker compose -f docker-compose.prod.yml run --rm migrate
+  # Dedicated image (`migrate` target of the web-back Dockerfile): the web-back image does not
+  # embed the Prisma CLI. The only service that receives the migration role (DDL).
+  migrate:
+    image: ${REGISTRY}/${REGISTRY_NAMESPACE}/web-back-migrate:${IMAGE_TAG:-latest}
+    profiles: ["migrate"]
+    restart: "no"
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+    networks:
+      - web
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+volumes:
+  letsencrypt:
+    name: letsencrypt
+
+networks:
+  web:
+    name: web
+    driver: bridge
+  # Internal network (no outside access) between Traefik and the socket proxy.
+  socket:
+    name: socket
+    internal: true

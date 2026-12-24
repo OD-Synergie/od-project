@@ -1,0 +1,33 @@
+# Compose override to run the Next front end in PRODUCTION mode
+# (deterministic build: no HMR, no on-the-fly compilation) for the duration of the E2Es.
+#
+# The base file (docker-compose.yml) keeps web-front in dev mode (hot reload).
+# This override applies ONLY if passed explicitly, via
+# tools/test-e2e-web.ts (pnpm test:e2e:web and test:e2e:web:ui):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build web-front
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --force-recreate web-back
+#
+# Both services go back to their dev configuration at the end of the tests.
+#
+# `!reset` (Compose >= 2.24) clears the values inherited from the base:
+#   - volumes: the bind mounts are removed (otherwise the host's code/.next masks
+#     the build baked into the image) → the app does serve the prod build.
+#   - command: falls back to the image's CMD (next start directly), not `pnpm dev`.
+services:
+  web-front:
+    # Tag DISTINCT from the dev image (`<project>-web-front:latest`): the e2e
+    # prod build does not overwrite it → on return, `restoreWebDev` finds the dev image
+    # intact and restarts without a rebuild (see tools/lib/e2e-web.ts).
+    image: od-project-github-web-front:e2e-prod
+    build:
+      target: production
+    volumes: !reset null
+    command: !reset null
+
+  # Recreated by tools/lib/e2e-web.ts for the duration of the E2Es: no email
+  # must really be sent, whatever the adapter of the dev .env. `environment` takes
+  # precedence over `env_file`.
+  web-back:
+    environment:
+      MAILER_ADAPTER: in-memory
