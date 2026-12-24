@@ -1,0 +1,46 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "generate": {
+      "inputs": ["prisma/schema.prisma"],
+      "outputs": ["generated/**"]
+    },
+    "build": {
+      "dependsOn": ["^build", "^generate"],
+      "outputs": ["dist/**", "build/**", ".next/**", "!.next/cache/**"]
+    },
+    "lint": {
+      "cache": false
+    },
+    "lint:fix": {
+      "cache": false
+    },
+    "check": {
+      "dependsOn": ["^build", "^generate", "generate"],
+      "cache": false
+    },
+    "dev": {
+      "dependsOn": ["^generate"],
+      "cache": false,
+      "persistent": true
+    },
+    "start": {
+      "cache": false,
+      "persistent": true
+    },
+    "test": {
+      "dependsOn": ["^build", "^generate"],
+      "cache": false
+    },
+    "test:coverage": {
+      "dependsOn": ["^build", "^generate"],
+      "cache": false
+    },
+    "test:mutation": {
+      "dependsOn": ["^build", "^generate"],
+      "cache": false
+    }
+  }
+}
+

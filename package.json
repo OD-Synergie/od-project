@@ -1,0 +1,82 @@
+{
+  "name": "od-project",
+  "version": "1.0.0",
+  "description": "OD Project - Monorepo",
+  "private": true,
+  "scripts": {
+    "start": "node tools/start-web.ts",
+    "start:mobile": "node tools/start-mobile.ts",
+    "start:metro": "pnpm --filter @od-project/mobile start",
+    "start:ios": "pnpm --filter @od-project/mobile ios",
+    "start:android": "pnpm --filter @od-project/mobile android",
+    "stop": "docker compose stop web-front web-back db traefik",
+    "stop:mobile": "node tools/stop-mobile.ts",
+    "restart:web-back": "docker compose up -d --build web-back",
+    "restart:web-front": "docker compose up -d --build web-front",
+    "restart:mobile-back": "docker compose --profile mobile up -d --build mobile-back",
+    "rebuild:web-back": "docker compose rm -fsv web-back && docker compose up -d --build web-back",
+    "rebuild:web-front": "docker compose rm -fsv web-front && docker compose up -d --build web-front",
+    "rebuild:mobile-back": "docker compose rm -fsv mobile-back && docker compose up -d --build mobile-back",
+    "check-ports": "node tools/check-ports.ts",
+    "build": "turbo run build",
+    "build:packages": "turbo run build --filter=./packages/*",
+    "lint": "turbo run lint",
+    "lint:fix": "turbo run lint:fix",
+    "format": "prettier --write \"**/*.{ts,tsx,mts,cts,js,mjs,cjs}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mts,cts,js,mjs,cjs}\"",
+    "check": "turbo run check",
+    "test": "turbo run test",
+    "test:coverage": "turbo run test:coverage",
+    "test:mutation": "turbo run test:mutation --concurrency=1 --continue",
+    "test:e2e:web": "node tools/test-e2e-web.ts",
+    "test:e2e:web:ui": "node tools/test-e2e-web.ts --ui",
+    "test:e2e:ios:build": "pnpm --filter @od-project/mobile-front-e2e test:e2e:ios:build",
+    "test:e2e:ios": "pnpm --filter @od-project/mobile-front-e2e test:e2e:ios",
+    "test:e2e:android:build": "pnpm --filter @od-project/mobile-front-e2e test:e2e:android:build",
+    "test:e2e:android": "pnpm --filter @od-project/mobile-front-e2e test:e2e:android",
+    "test:mailer:real": "cd tests-integration/integration-mailer && pnpm run test:real",
+    "db:generate": "pnpm --filter @od-project/db-schema generate",
+    "db:seed": "pnpm --filter @od-project/db-schema seed",
+    "db:seed:reset": "pnpm --filter @od-project/db-schema seed:reset",
+    "db:seed:users": "pnpm --filter @od-project/db-schema seed:users",
+    "db:seed:admins": "pnpm --filter @od-project/db-schema seed:admins",
+    "dev:last-code": "pnpm --filter @od-project/db-schema last-code",
+    "dev:totp": "pnpm --filter @od-project/db-schema totp",
+    "reencrypt": "docker exec web-back node /usr/src/app/packages/reencryption/dist/cjs/cli.js",
+    "admin:create-super": "docker exec web-back node dist/main.js admin create-super",
+    "admin:super": "docker exec web-back node dist/main.js admin super",
+    "admin:reset-totp": "docker exec web-back node dist/main.js admin reset-totp",
+    "storybook": "cd apps/web-front && pnpm storybook",
+    "storybook:build": "cd apps/web-front && pnpm build-storybook",
+    "audit:monthly": "node tools/monthly-audit.ts",
+    "health-check": "node tools/health-check.ts",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OD-Synergie/od-project.git"
+  },
+  "bugs": {
+    "url": "https://github.com/OD-Synergie/od-project/issues"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "argon2",
+      "esbuild",
+      "detox",
+      "dtrace-provider",
+      "unrs-resolver"
+    ]
+  },
+  "devDependencies": {
+    "prettier": "catalog:",
+    "turbo": "2.11.10"
+  }
+}

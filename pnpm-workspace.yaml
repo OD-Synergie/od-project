@@ -1,0 +1,193 @@
+packages:
+  - apps/*
+  - packages/*
+  - playwright
+  - mobile-front-e2e
+  - tests-integration/integration-mailer
+  - tools
+
+catalog:
+  # Babel 7 : le preset Jest de React Native refuse Babel 8, que pnpm choisirait
+  # pour satisfaire les peers si mobile-front ne le déclarait pas.
+  '@babel/core': 7.29.19
+  '@babel/plugin-transform-export-namespace-from': 7.29.17
+  '@base-ui/react': 1.9.0
+  '@chromatic-com/storybook': 5.6.1
+  '@eslint/js': 10.0.1
+  '@expo/vector-icons': 15.1.1
+  '@fontsource-variable/geist': 5.3.0
+  '@hookform/resolvers': 5.9.2
+  # Reste en 29.7.0 (idem jest ci-dessous) : detox@20.51.4 (@wix-pilot/detox)
+  # exige `expect` 27-29. jest-expo accepte 29, seul son mode watch
+  # (jest-watch-typeahead) demande 30. Jest 30 : migration dédiée, pas un simple
+  # bump catalog.
+  '@jest/globals': 29.7.0
+  '@nestjs/cli': 11.0.24
+  '@nestjs/common': 11.2.8
+  '@nestjs/core': 11.2.8
+  '@nestjs/platform-express': 11.2.8
+  '@nestjs/schedule': 6.1.3
+  '@nestjs/schematics': 11.1.0
+  '@nestjs/swagger': 11.4.8
+  '@nestjs/throttler': 6.7.1
+  '@playwright/test': 1.64.1
+  '@prisma/adapter-pg': 7.10.1
+  '@prisma/client': 7.10.1
+  '@prisma/client-runtime-utils': 7.10.1
+  '@react-native-async-storage/async-storage': 2.2.0
+  '@react-native-community/cli': 20.2.0
+  # react-native et toute la famille @react-native/* suivent la version de
+  # l'Expo SDK : jest-expo exige @react-native/jest-preset de la même mineure.
+  # Ils se montent ensemble, avec le SDK.
+  '@react-native/babel-preset': 0.88.2
+  '@react-native/codegen': 0.88.2
+  '@react-native/gradle-plugin': 0.88.2
+  '@react-native/jest-preset': 0.88.2
+  '@react-native/metro-config': 0.88.2
+  '@react-navigation/native': 7.5.1
+  '@react-navigation/native-stack': 7.21.0
+  '@storybook/addon-a11y': 10.6.5
+  '@storybook/addon-docs': 10.6.5
+  '@storybook/addon-onboarding': 10.6.5
+  '@storybook/addon-vitest': 10.6.5
+  '@storybook/nextjs-vite': 10.6.5
+  '@storybook/react-vite': 10.6.5
+  '@stryker-mutator/core': 10.1.1
+  '@stryker-mutator/jest-runner': 10.1.1
+  '@stryker-mutator/vitest-runner': 10.1.1
+  '@tailwindcss/postcss': 4.3.3
+  '@tailwindcss/vite': 4.3.3
+  '@tanstack/react-query': 5.105.0
+  '@tanstack/react-query-devtools': 5.105.0
+  '@testing-library/jest-dom': 7.0.1
+  '@testing-library/react': 16.3.3
+  '@testing-library/react-native': 14.1.0
+  '@testing-library/user-event': 14.6.13
+  '@types/cookie-parser': 1.4.10
+  '@types/express': 5.0.6
+  '@types/node': 24.19.2
+  '@types/pg': 8.23.1
+  '@types/qrcode': 1.5.6
+  '@types/react': 19.3.3
+  '@types/react-dom': 19.3.0
+  '@types/semver': 7.8.0
+  '@typescript-eslint/eslint-plugin': 8.72.1
+  '@typescript-eslint/parser': 8.72.1
+  '@vitejs/plugin-react': 6.1.2
+  '@vitest/browser': 4.1.12
+  '@vitest/coverage-v8': 4.1.12
+  '@vitest/ui': 4.1.12
+  argon2: 0.45.2
+  axios: 1.22.0
+  babel-plugin-module-resolver: 5.0.3
+  babel-preset-expo: 58.0.30
+  class-variance-authority: 0.7.1
+  clsx: 2.1.1
+  cookie-parser: 1.4.7
+  csrf-csrf: 4.0.3
+  date-fns: 4.4.0
+  detox: 20.51.4
+  dotenv: 16.6.1
+  dotenv-cli: 11.0.0
+  eslint: 10.13.0
+  eslint-config-next: 16.4.6
+  eslint-config-prettier: 10.1.8
+  eslint-plugin-prettier: 5.5.7
+  eslint-plugin-react-hooks: 7.1.1
+  eslint-plugin-react-refresh: 0.5.7
+  eslint-plugin-storybook: 10.6.5
+  expo: 58.1.3
+  expo-constants: 58.0.16
+  expo-crypto: 58.0.9
+  expo-font: 58.0.12
+  expo-secure-store: 58.0.4
+  express: 5.3.0
+  globals: 17.13.0
+  helmet: 8.3.0
+  jest: 29.7.0
+  jest-expo: 58.0.16
+  jose: 6.2.16
+  jsdom: 30.1.3
+  lucide-react: 1.62.0
+  nestjs-zod: 5.5.0
+  next: 16.4.6
+  nodemon: 3.1.14
+  pg: 8.23.1
+  pino: 10.4.0
+  pino-pretty: 13.2.0
+  playwright: 1.64.1
+  prettier: 3.9.10
+  prisma: 7.10.1
+  qrcode: 1.5.4
+  # react/react-dom restent en 19.3.0 : react-native 0.88.2 embarque un
+  # react-native-renderer verrouillé en version EXACTE sur react@19.3.0
+  # (vérification stricte de React lui-même, pas une histoire de range) —
+  # bumper fait planter tous les rendus RNTL mobile-front ("Incompatible
+  # React versions"). À monter avec react-native et l'Expo SDK.
+  react: 19.3.0
+  react-cookie: 8.1.2
+  react-dom: 19.3.0
+  react-hook-form: 7.91.0
+  # Suit l'Expo SDK, cf. commentaire sur la famille @react-native/* ci-dessus.
+  react-native: 0.88.2
+  react-native-paper: 5.15.4
+  react-native-safe-area-context: 5.11.1
+  react-native-screens: 4.31.0
+  reflect-metadata: 0.2.2
+  rxjs: 7.8.2
+  semver: 7.8.6
+  shadcn: 4.23.0
+  storybook: 10.6.5
+  tailwind-merge: 3.7.0
+  tailwindcss: 4.3.3
+  test-renderer: 1.3.1
+  ts-loader: 9.6.2
+  tw-animate-css: 1.4.0
+  tsx: 4.23.15
+  typescript: 5.9.3
+  typescript-eslint: 8.72.1
+  vite: 8.3.7
+  vitest: 4.1.12
+  zod: 4.6.7
+
+# Versions minimales de dépendances transitives touchées par un avis de sécurité
+# de gravité haute (`pnpm audit`), dont le parent ne publie pas encore de
+# correctif. Chaque plage reste dans la version majeure déjà utilisée ; à
+# retirer quand le parent embarque une version corrigée.
+# Non corrigé : `zod` 3.x (via @expo/cli, outil de dev) : seule la 4.x est
+# corrigée, et @expo/cli reste en 3.x.
+overrides:
+  '@xmldom/xmldom@>=0.8.0 <0.8.15': ^0.8.15
+  '@xmldom/xmldom@>=0.9.0 <0.9.12': ^0.9.12
+  brace-expansion@>=1.0.0 <1.1.20: ^1.1.20
+  brace-expansion@>=2.0.0 <2.1.6: ^2.1.6
+  brace-expansion@>=5.0.0 <5.0.11: ^5.0.11
+  compression@<1.8.2: ^1.8.2
+  effect@>=3.0.0 <3.22.1: ^3.22.1
+  fast-uri@>=3.0.0 <3.1.7: ^3.1.7
+  joi@>=17.0.0 <17.13.9: ^17.13.9
+  js-yaml@>=3.0.0 <3.15.2: ^3.15.2
+  js-yaml@>=4.0.0 <4.3.2: ^4.3.2
+  launch-editor@<2.14.2: ^2.14.2
+  multer@>=2.0.0 <2.5.0: ^2.5.0
+  # Via la CLI Prisma (@prisma/client en dépend) ; le projet n'utilise que PostgreSQL.
+  mysql2@<3.25.0: ^3.25.0
+  node-forge@<1.4.1: ^1.4.1
+  # Via les config plugins d'Expo (xcode → simple-plist, qui demande la 3.x) :
+  # la 5.x n'est plus qu'un module ES, chargé par require() (Node ≥ 20.19),
+  # avec le même résultat ; seul `expo prebuild` la charge.
+  plist@<5.0.1: ^5.2.2
+  qs@<6.16.1: ^6.16.1
+  systeminformation@>=5.0.0 <5.33.16: ^5.33.16
+  ws@>=6.0.0 <6.2.7: ^6.2.7
+  ws@>=7.0.0 <7.5.14: ^7.5.14
+  ws@>=8.0.0 <8.23.0: ^8.23.0
+
+# Avis ignorés par `pnpm audit` (le workflow `Security` en
+# dépend) : uniquement des faux positifs vérifiés, un commentaire par entrée.
+auditConfig:
+  ignoreGhsas:
+    # `playwright` < 1.55.1 : pnpm confond le dossier du workspace `playwright/`
+    # (paquet @od-project/e2e-tests 1.0.0) avec le paquet npm du même nom,
+    # qui est en 1.64.1 dans le catalogue.
+    - GHSA-7mvr-c777-76hp

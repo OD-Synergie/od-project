@@ -1,0 +1,22 @@
+# Sorties de build, rapports et caches
+node_modules
+dist
+build
+.next
+coverage
+reports
+storybook-static
+.stryker-tmp
+.turbo
+test-results
+playwright-report
+
+# Fichiers générés
+packages/db-schema/generated/
+apps/mobile-front/ios/
+apps/mobile-front/android/
+pnpm-lock.yaml
+sbom.cyclonedx.json
+# Régénéré par chaque `next build` (dont le build E2E) et ignoré par le
+# .gitignore de web-front, que Prettier ne lit pas (seul le .gitignore racine).
+**/next-env.d.ts

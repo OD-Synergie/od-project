@@ -1,0 +1,101 @@
+# Root .gitignore for the repo
+
+# Node / package managers
+node_modules/
+.pnpm-store/
+.pnpm-debug.log
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Env files
+**/.env
+**/.env.production
+**/.env.preprod
+**/.env.*.local
+.env.local
+.env.prod
+.env.db
+# Backups générés par scripts/rotate-jwt-web.sh et rotate-jwt-mobile.sh (anciens secrets)
+**/.env.backup-*
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+bin/
+.vite/
+.cache/
+coverage/
+*.tsbuildinfo
+*.local
+
+# Turborepo
+.turbo/
+
+# Storybook
+**/storybook-static/
+
+# Test reports
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Stryker (mutation testing)
+**/reports/mutation/
+.stryker-tmp/
+**/stryker-incremental.json
+
+# Vite / dev
+.vitest/
+
+# Claude Code : réglages et contexte locaux (non versionnés)
+.claude/
+CLAUDE.md
+
+# Editor directories and files
+# `.vscode/*` (et non `.vscode/`) : git ne peut pas re-inclure un fichier dont le dossier
+# parent est ignoré, l'exception ci-dessous ne fonctionnerait pas autrement.
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Docker / Traefik certificates (do NOT commit local certs / keys)
+traefik/certs/
+traefik/certificates/
+docker/*/certs/
+
+# Docker compose overrides
+docker-compose.override.yml
+
+# SSL / private keys
+*.pem
+*.key
+
+# Mobile signing material — keystores Android / certs iOS
+# (apps/mobile-front/.gitignore couvre aussi *.p12, *.cer, *.mobileprovision pour cette app ;
+# on duplique *.jks et *.keystore ici par defense en profondeur sur tout le monorepo)
+*.jks
+*.keystore
+
+# macOS
+*.DS_Store
+
+# Temporary files
+tmp/
+*.tmp
+
+# Des .gitignore par projet complètent celui-ci : apps/web-front, apps/mobile-front,
+# packages/db-schema (client Prisma généré).

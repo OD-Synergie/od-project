@@ -1,0 +1,68 @@
+# .dockerignore RACINE — appliqué à tous les builds (web-back, web-front,
+# mobile-back) car ils utilisent `context: .` (racine du monorepo, requis par les
+# pnpm catalogs + la dep workspace @od-project/shared).
+#
+# Les Dockerfiles font des COPY *sélectifs* (chemins précis) puis `pnpm install`
+# + `pnpm build` dans l'image : exclure ci-dessous node_modules / artefacts /
+# secrets ne retire donc rien dont un build a besoin — ça réduit la taille du
+# contexte envoyé au démon Docker et évite de baker des secrets dans les layers.
+
+# Dépendances — réinstallées dans l'image (pnpm install)
+**/node_modules/
+.pnpm-store/
+
+# Artefacts de build — rebuildés dans l'image
+**/.next/
+**/out/
+**/dist/
+**/dist-ssr/
+**/build/
+**/coverage/
+**/storybook-static/
+**/reports/
+**/.turbo/
+**/.stryker-tmp/
+**/.cache/
+**/.vite/
+**/*.tsbuildinfo
+# Client Prisma généré sur l'hôte : régénéré dans l'image (pnpm db-schema generate)
+**/generated/
+
+# Secrets — ne JAMAIS copier dans une image (env injecté au runtime)
+**/.env
+**/.env.*
+!**/.env.example
+
+# Tests E2E — jamais buildés dans une image applicative
+playwright/
+mobile-front-e2e/
+**/test-results/
+**/playwright-report/
+
+# Mobile-front — jamais consommé par aucun des 3 Dockerfiles (web-back,
+# web-front, mobile-back), pas de build Docker pour cette app (RN/Expo,
+# tourne en local). Exclu en bloc plutôt que juste ios/android (régénérés par
+# expo prebuild) pour ne pas envoyer inutilement tout le reste (assets, src)
+# au démon Docker sur chaque build des 3 autres services.
+apps/mobile-front/
+
+# Git / IDE / OS / logs
+.git/
+.gitignore
+**/.vscode/
+**/.idea/
+**/*.swp
+**/*.log
+**/.DS_Store
+Thumbs.db
+
+# Certs / clés privées
+traefik/certs/
+traefik/certificates/
+*.pem
+*.key
+
+# Overrides / temporaires
+docker-compose.override.yml
+tmp/
+*.tmp
