@@ -1,0 +1,69 @@
+{
+  "name": "@od-project/nest-auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Authentification commune à web-back et mobile-back : connexion, second facteur, sessions (JWT, rotation des refresh tokens), mots de passe, gardes et suppression de compte.",
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:esm": "tsc -p tsconfig.esm.json",
+    "build:pkg-types": "node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'}))\" && node -e \"require('fs').writeFileSync('dist/esm/package.json', JSON.stringify({type:'module'}))\"",
+    "build": "rm -rf dist && pnpm build:cjs && pnpm build:esm && pnpm build:pkg-types",
+    "dev": "tsc -p tsconfig.esm.json --watch",
+    "check": "tsc --noEmit",
+    "lint": "eslint \"src/**/*.ts\"",
+    "lint:fix": "eslint \"src/**/*.ts\" --fix",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run"
+  },
+  "dependencies": {
+    "@od-project/db-schema": "workspace:*",
+    "@od-project/encryption": "workspace:*",
+    "@od-project/nest-audit": "workspace:*",
+    "@od-project/nest-common": "workspace:*",
+    "@od-project/nest-email-verification": "workspace:*",
+    "@od-project/nest-login-recovery": "workspace:*",
+    "@od-project/nest-password-reset": "workspace:*",
+    "@od-project/nest-two-factor": "workspace:*",
+    "@od-project/nest-users": "workspace:*",
+    "argon2": "catalog:",
+    "jose": "catalog:"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "catalog:",
+    "reflect-metadata": "catalog:"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@nestjs/common": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "eslint": "catalog:",
+    "eslint-plugin-prettier": "catalog:",
+    "globals": "catalog:",
+    "prettier": "catalog:",
+    "reflect-metadata": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:"
+  }
+}
