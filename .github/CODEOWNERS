@@ -1,0 +1,5 @@
+# Required reviewers: with "Require review from Code Owners" in the `develop`
+# ruleset, no pull request is merged without the approval of an owner of the
+# files it changes. The last matching line wins, and with several owners on a
+# line the approval of a single one is enough.
+* @OD-Synergie

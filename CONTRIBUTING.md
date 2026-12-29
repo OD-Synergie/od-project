@@ -64,8 +64,9 @@ n'utilisent que le `GITHUB_TOKEN` en lecture seule.
 **Réglages GitHub à faire une fois** : Settings > Advanced Security (Dependabot
 alerts et security updates, Secret scanning avec push protection, Private
 vulnerability reporting utilisé par [SECURITY.md](SECURITY.md)) ; Settings > Rules :
-protéger `develop` (et `main`), PR obligatoire, jobs `Format, lint and types` et
-`Unit tests (…)` requis.
+protéger `develop` (et `main`), PR obligatoire avec approbation des responsables du code
+(« Require review from Code Owners », cf. [.github/CODEOWNERS](.github/CODEOWNERS)),
+tous les jobs des workflows CI et CodeQL requis.
 
 **Dependabot** couvre `npm` (catalogue pnpm), `docker`, `docker-compose`,
 `github-actions` et `bundler` (gems iOS). Une version majeure n'est proposée qu'après
@@ -118,9 +119,6 @@ tourne avec `--concurrency=1` pour éviter les timeouts de Stryker.
 - **Seuil de l'audit complet** : `pnpm audit` sur tout le dépôt (outillage compris) est
   à ramener à `high` quand le stock de `high` d'outillage aura disparu (prochaine
   montée de version Expo SDK / React Native).
-- **CODEOWNERS** : à créer (`.github/CODEOWNERS`, chemins sensibles : `.github/`,
-  Dockerfiles, compose, `scripts/`, `traefik/`, `.gitleaks.toml`) quand une deuxième
-  personne rejoint le projet, avec l'option « Require review from Code Owners » du ruleset.
 
 ## Pistes d'évolution
 
@@ -197,7 +195,7 @@ For a user journey: add or adapt an E2E test (`pnpm test:e2e:web`, Playwright).
 
 `pnpm audit:monthly` (`tools/monthly-audit.ts`) manually runs `pnpm audit --audit-level moderate` and `pnpm outdated -r`, and summarizes the results. It also reviews the overrides of `pnpm-workspace.yaml`: for each one, the packages that depend on the targeted package, the range they declare and the version they receive. An override is "useful" as long as one of these packages could receive a targeted version, "removable" otherwise, and "out of range" when it forces a version the package does not declare (exact version bumped, major skipped): its tests are then the only safety net. No secret is needed for monitoring: the workflows only use the read-only `GITHUB_TOKEN`.
 
-**GitHub settings to configure once**: Settings > Advanced Security (Dependabot alerts and security updates, Secret scanning with push protection, Private vulnerability reporting used by [SECURITY.md](SECURITY.md)); Settings > Rules: protect `develop` (and `main`), pull request required, `Format, lint and types` and `Unit tests (…)` jobs required.
+**GitHub settings to configure once**: Settings > Advanced Security (Dependabot alerts and security updates, Secret scanning with push protection, Private vulnerability reporting used by [SECURITY.md](SECURITY.md)); Settings > Rules: protect `develop` (and `main`), pull request required with approval from the code owners ("Require review from Code Owners", see [.github/CODEOWNERS](.github/CODEOWNERS)), all jobs of the CI and CodeQL workflows required.
 
 **Dependabot** covers `npm` (pnpm catalog), `docker`, `docker-compose`, `github-actions` and `bundler` (iOS gems). A major version is only proposed after 90 days, patch and minor after 3 days; `@babel/*`, `@testing-library/*` and `@types/*` arrive grouped. **No automatic merge**: E2E, the only test that detects a broken Next `standalone` build, does not run on every PR. GitHub Actions are **pinned by SHA** (version in a comment) and Docker images use exact versions; the `Node version aligned` job checks that the Dockerfiles follow `.nvmrc`: a Dependabot PR on a Dockerfile updates `.nvmrc` in the same move.
 
@@ -221,7 +219,6 @@ For a user journey: add or adapt an E2E test (`pnpm test:e2e:web`, Playwright).
 - **First real deployment**: validate `socket-proxy` (Traefik does not mount the Docker socket in production), the Let's Encrypt certificate and the migration flow via `web-back-migrate`. Uptime Kuma: from outside, `curl http://<IP>:3001` must fail, and the interface must open through the SSH tunnel ([monitoring/README.md](monitoring/README.md)).
 - **`app_runtime` role in production**: to be created (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 - **Full audit threshold**: `pnpm audit` on the whole repository (tooling included) is to be lowered to `high` once the stock of tooling `high` findings has disappeared (next Expo SDK / React Native upgrade).
-- **CODEOWNERS**: to create (`.github/CODEOWNERS`, sensitive paths: `.github/`, Dockerfiles, compose, `scripts/`, `traefik/`, `.gitleaks.toml`) when a second person joins the project, with the ruleset's "Require review from Code Owners" option.
 
 ### Possible evolutions
 
